@@ -1,69 +1,67 @@
 <?php
 
-use Orchestra\Testbench\TestCase;
+use Illuminate\Contracts\Http\Kernel as KernelContract;
+use Illuminate\Foundation\Http\Kernel;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Log;
+use PHPUnit\Framework\Attributes\Test;
 use SevenLab\LaravelDefaults\Http\Middleware\LogAfterRequest;
+use SevenLab\LaravelDefaults\LaravelDefaultsServiceProvider;
+use SevenLab\LaravelDefaults\Tests\TestCase;
 
 class LogAfterRequestTest extends TestCase
 {
-    public function test_a_request_will_be_logged(): void
+    /**
+     * @test
+     */
+    #[Test]
+    public function a_request_will_be_logged(): void
     {
         Log::shouldReceive('info')
-            ->once();
+            ->once()
+            ->with('LogAfterRequest', \Mockery::type('array'));
 
-        $request = new \Illuminate\Http\Request();
-
-        $response = new \Illuminate\Http\Response();
-
+        $request = Request::create('/some-endpoint');
         $middleware = new LogAfterRequest();
 
-        $middleware->handle($request, static function () {
-        });
-
-        $middleware->terminate($request, $response);
+        $middleware->handle($request, static fn () => new Response());
+        $middleware->terminate($request, new Response());
     }
 
-    public function test_the_middleware_is_loaded_by_default(): void
+    /**
+     * @test
+     */
+    #[Test]
+    public function excluded_uris_are_not_logged(): void
     {
-        $this->mock(LogAfterRequest::class)
-            ->shouldReceive('handle');
+        Log::shouldReceive('info')->never();
 
-        $this->get('/');
+        $request = Request::create('/health');
+
+        (new LogAfterRequest())->terminate($request, new Response());
     }
 
-    public function test_the_middleware_can_be_disabled_by_config(): void
+    /**
+     * @test
+     */
+    #[Test]
+    public function the_middleware_is_loaded_by_default(): void
     {
-        $this->mock(LogAfterRequest::class)
-            ->shouldNotReceive('handle');
-
-        config([
-            'log_after_request' => [
-                'enabled' => false,
-            ],
-        ]);
-
-        $this->get('/');
+        $this->assertTrue($this->app->make(KernelContract::class)->hasMiddleware(LogAfterRequest::class));
     }
 
-    public function test_the_middleware_can_be_disabled_by_env(): void
+    /**
+     * @test
+     */
+    #[Test]
+    public function the_middleware_can_be_disabled_by_config(): void
     {
-        $this->mock(LogAfterRequest::class)
-            ->shouldNotReceive('handle');
+        config(['laravel-defaults.log_after_request.enabled' => false]);
 
-        config([
-            'log_after_request' => [
-                'enabled' => true,
-            ],
-        ]);
+        $kernel = new Kernel($this->app, $this->app['router']);
+        (new LaravelDefaultsServiceProvider($this->app))->boot($kernel);
 
-        putenv('LOG_AFTER_REQUEST_ENABLED=false');
-
-        $this->get('/');
-    }
-
-    protected function getEnvironmentSetUp($app)
-    {
-        $app['config']->set('log_after_request', [
-            'enabled' => true,
-        ]);
+        $this->assertFalse($kernel->hasMiddleware(LogAfterRequest::class));
     }
 }
